@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>Screen Share</title>
+</head>
+<body>
+  <h2>画面共有デモ</h2>
+
+  <button id="startShareBtn">📺 画面共有を開始（Chromebook-1）</button>
+  <button id="viewBtn">👀 視聴する（Chromebook-2）</button>
+  <br><br>
+
+  <video id="shareVideo" autoplay playsinline style="width: 90%; border:1px solid #ccc;"></video>
+
+  <script type="module">
+    // ---- Firebase ----
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from 
+      "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+
+    // ★あなたの Firebase Config を貼る
+    const firebaseConfig = {
+      apiKey: "AIzaSyC_HFmwLB1UWRzN22tZREJuU81pUh9YU-E",
+      authDomain: "reccam-3eba6.firebaseapp.com",
+      projectId: "reccam-3eba6",
+      storageBucket: "reccam-3eba6.firebasestorage.app",
+      messagingSenderId: "405456418368",
+      appId: "1:405456418368:web:417fdb0661d34e1d9811a5"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const roomRef = doc(db, "rooms", "screenShareRoom");
+
+    // ---- WebRTC ----
+    const peer = new RTCPeerConnection();
+    const video = document.getElementById("shareVideo");
+
+    peer.ontrack = (e) => {
+      video.srcObject = e.streams[0];
+    };
+
+    document.getElementById("startShareBtn").onclick = async () => {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      stream.getTracks().forEach(t => peer.addTrack(t, stream));
+
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+
+      await setDoc(roomRef, { offer: JSON.stringify(offer) }, { merge: true });
+
+      onSnapshot(roomRef, async (snap) => {
+        const data = snap.data();
+        if (data.answer && !peer.currentRemoteDescription) {
+          const answer = JSON.parse(data.answer);
+          await peer.setRemoteDescription(answer);
+        }
+      });
+
+      alert("画面共有を開始しました！");
+    };
+
+    document.getElementById("viewBtn").onclick = async () => {
+      alert("視聴開始します…（15秒以内に共有側が開始してね）");
+
+      onSnapshot(roomRef, async (snap) => {
+        const data = snap.data();
+        if (data.offer) {
+          const offer = JSON.parse(data.offer);
+          await peer.setRemoteDescription(offer);
+
+          const answer = await peer.createAnswer();
+          await peer.setLocalDescription(answer);
+
+          await setDoc(roomRef, { answer: JSON.stringify(answer) }, { merge: true });
+        }
+      });
+    };
+  </script>
+
+</body>
+</html>
