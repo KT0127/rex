@@ -2,24 +2,26 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>Screen Share</title>
+  <title>Chromebook対応 Screen Share</title>
 </head>
 <body>
-  <h2>画面共有デモ</h2>
+  <h2>📺 Chromebook対応 画面共有デモ</h2>
 
-  <button id="startShareBtn">📺 画面共有を開始（Chromebook-1）</button>
+  <button id="startShareBtn">📡 画面共有を開始（Chromebook-1）</button>
   <button id="viewBtn">👀 視聴する（Chromebook-2）</button>
   <br><br>
 
   <video id="shareVideo" autoplay playsinline style="width: 90%; border:1px solid #ccc;"></video>
 
   <script type="module">
-    // ---- Firebase ----
+    // ---------------------------
+    // Firebase
+    // ---------------------------
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
     import { getFirestore, doc, setDoc, onSnapshot } from 
       "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 
-    // ★あなたの Firebase Config を貼る
+    // ★あなたの Firebase Config（そのまま使用）
     const firebaseConfig = {
       apiKey: "AIzaSyC_HFmwLB1UWRzN22tZREJuU81pUh9YU-E",
       authDomain: "reccam-3eba6.firebaseapp.com",
@@ -33,48 +35,78 @@
     const db = getFirestore(app);
     const roomRef = doc(db, "rooms", "screenShareRoom");
 
-    // ---- WebRTC ----
-    const peer = new RTCPeerConnection();
     const video = document.getElementById("shareVideo");
 
-    peer.ontrack = (e) => {
-      video.srcObject = e.streams[0];
-    };
 
+    // ---------------------------
+    // 共有側
+    // ---------------------------
     document.getElementById("startShareBtn").onclick = async () => {
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      stream.getTracks().forEach(t => peer.addTrack(t, stream));
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { cursor: "always" },
+          audio: false
+        });
 
-      const offer = await peer.createOffer();
-      await peer.setLocalDescription(offer);
+        console.log("🎉 Stream:", stream);
+        console.log("Tracks:", stream.getTracks());
 
-      await setDoc(roomRef, { offer: JSON.stringify(offer) }, { merge: true });
-
-      onSnapshot(roomRef, async (snap) => {
-        const data = snap.data();
-        if (data.answer && !peer.currentRemoteDescription) {
-          const answer = JSON.parse(data.answer);
-          await peer.setRemoteDescription(answer);
+        if (stream.getTracks().length === 0) {
+          alert("エラー：Chromebookが画面共有を許可していません。");
+          return;
         }
-      });
 
-      alert("画面共有を開始しました！");
+        const pcSender = new RTCPeerConnection();
+
+        stream.getTracks().forEach(t => pcSender.addTrack(t, stream));
+
+        const offer = await pcSender.createOffer();
+        await pcSender.setLocalDescription(offer);
+
+        await setDoc(roomRef, { offer: JSON.stringify(offer) }, { merge: true });
+
+        onSnapshot(roomRef, async (snap) => {
+          const data = snap.data();
+          if (data.answer && !pcSender.currentRemoteDescription) {
+            await pcSender.setRemoteDescription(JSON.parse(data.answer));
+          }
+        });
+
+        alert("画面共有を開始しました！");
+      }
+
+      catch (err) {
+        console.error("getDisplayMedia error:", err);
+        alert("画面共有に失敗しました。\nChromeの権限設定を確認してください。");
+      }
     };
 
-    document.getElementById("viewBtn").onclick = async () => {
-      alert("視聴開始します…（15秒以内に共有側が開始してね）");
 
+    // ---------------------------
+    // 視聴側
+    // ---------------------------
+    document.getElementById("viewBtn").onclick = async () => {
+      alert("視聴開始… 共有側が開始するのを待っています");
+
+      const pcViewer = new RTCPeerConnection();
+
+      pcViewer.ontrack = (ev) => {
+        console.log("📥 受信 stream:", ev.streams[0]);
+        video.srcObject = ev.streams[0];
+      };
+
+      // Firestore の offer を待つ
       onSnapshot(roomRef, async (snap) => {
         const data = snap.data();
-        if (data.offer) {
-          const offer = JSON.parse(data.offer);
-          await peer.setRemoteDescription(offer);
+        if (!data.offer) return;
 
-          const answer = await peer.createAnswer();
-          await peer.setLocalDescription(answer);
+        const offer = JSON.parse(data.offer);
+        await pcViewer.setRemoteDescription(offer);
 
-          await setDoc(roomRef, { answer: JSON.stringify(answer) }, { merge: true });
-        }
+        const answer = await pcViewer.createAnswer();
+        await pcViewer.setLocalDescription(answer);
+
+        await setDoc(roomRef, { answer: JSON.stringify(answer) }, { merge: true });
       });
     };
   </script>
